@@ -594,6 +594,18 @@ html[data-os="macos"] .list-toolbar {
   gap: 12px;
 }
 
+/* Right-click menu for account rows: out of flow; its trigger is a zero-size point at the pointer. */
+.row-menu {
+  position: fixed;
+}
+
+.row-menu-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
 .entry-text {
   flex: 1;
   min-width: 0;

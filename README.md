@@ -99,6 +99,8 @@ Test an update end to end on Windows: `scripts\test-update-windows.ps1`.
   quits, unless something else was copied meanwhile.
 - KeePass shortcuts on the selected entry: Ctrl+B copies the username, Ctrl+C the password,
   Ctrl+U opens the website.
+- Right-click an account in the list, or press the Menu key or Shift+F10 with the list focused,
+  for a menu: Copy password, Copy username, Edit, Auto-Type. A document shows Edit only.
 - Quick Access: when the hotkey finds several matching accounts or none, a small window
   opens over the current app to pick or search one; Enter types it, Shift+Enter types only
   the password, Ctrl+Enter copies the password.

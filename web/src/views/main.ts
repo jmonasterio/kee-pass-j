@@ -27,6 +27,7 @@ import { button, debounce, el, field, icon, setChildren, type Child } from "../d
 import { BACKUP_COPIES, FILE_ADVICE, formatBytes, LARGE_FILE, LARGE_TOTAL } from "../files";
 import { renderMarkdown } from "../markdown";
 import { passwordBox, setSecret } from "../password-box";
+import { isMenuKey, rowMenuItems, selectForMenu } from "../row-menu";
 import { nav } from "../nav";
 import { copyAndTell, toast } from "../toast";
 import { openSettings } from "./settings";
@@ -44,6 +45,9 @@ let sidebarScroll: HTMLElement;
 let searchInput: HTMLElementTagNameMap["fluent-text-input"];
 let entryList: HTMLElement;
 let detailPane: HTMLElement;
+let rowMenu: HTMLElementTagNameMap["fluent-menu"];
+let rowMenuAnchor: HTMLElement;
+let rowMenuList: HTMLElement;
 let searchSeq = 0;
 
 /** Applies a MainView-returning command; errors become a toast. */
@@ -93,6 +97,7 @@ function build(root: HTMLElement): void {
 
   entryList = el("div", { class: "entry-list", attrs: { role: "listbox", "aria-label": "Accounts", tabindex: "0" } });
   detailPane = el("section", { class: "detail-pane", attrs: { "aria-label": "Account details" } });
+  rowMenu = buildRowMenu();
 
   page = el(
     "div",
@@ -132,6 +137,7 @@ function build(root: HTMLElement): void {
             addMenu(),
           ),
           entryList,
+          rowMenu,
         ),
         detailPane,
       ),
@@ -309,6 +315,12 @@ function renderSidebar(v: MainView): void {
   );
 }
 
+/** A menu item that runs `act` when it is chosen. Fluent emits `change` for a click and for Enter
+ *  or Space on the item; a `click` listener would miss the two keys. */
+function menuItem(label: string, act: () => void, opts: { class?: string; disabled?: boolean } = {}): HTMLElement {
+  return el("fluent-menu-item", { class: opts.class, attrs: { disabled: opts.disabled }, on: { change: act } }, label);
+}
+
 function folderMenu(v: MainView, f: GroupItem): HTMLElement {
   const trigger = button(null, (event) => event.stopPropagation(), { icon: "more", appearance: "transparent", size: "small", title: `${f.name} options` });
   trigger.setAttribute("slot", "trigger");
@@ -319,10 +331,10 @@ function folderMenu(v: MainView, f: GroupItem): HTMLElement {
     el(
       "fluent-menu-list",
       null,
-      el("fluent-menu-item", { on: { click: () => renameGroup(f) } }, "Rename…"),
-      el("fluent-menu-item", { on: { click: () => pickColor(f) } }, "Color…"),
-      el("fluent-menu-item", { on: { click: () => addGroup(v, f) } }, "New folder inside"),
-      el("fluent-menu-item", { class: "danger-item", on: { click: () => void deleteGroup(v, f) } }, "Delete folder…"),
+      menuItem("Rename…", () => renameGroup(f)),
+      menuItem("Color…", () => pickColor(f)),
+      menuItem("New folder inside", () => addGroup(v, f)),
+      menuItem("Delete folder…", () => void deleteGroup(v, f), { class: "danger-item" }),
     ),
   );
 }
@@ -337,8 +349,8 @@ function databaseMenu(index: number, tab: TabItem): HTMLElement {
     el(
       "fluent-menu-list",
       null,
-      el("fluent-menu-item", { on: { click: () => changeMasterPassword(index, tab) } }, "Change master password…"),
-      el("fluent-menu-item", { on: { click: () => void lockTab(index) } }, "Lock"),
+      menuItem("Change master password…", () => changeMasterPassword(index, tab)),
+      menuItem("Lock", () => void lockTab(index)),
     ),
   );
 }
@@ -625,6 +637,10 @@ function entryRow(v: MainView, entry: EntrySummary, selected: boolean): HTMLElem
           if (selected && !isNewDraft()) return;
           void leaveThen(() => api.selectEntry(entry.id));
         },
+        contextmenu: (event: MouseEvent) => {
+          event.preventDefault();
+          void openRowMenu(entry, event.clientX, event.clientY);
+        },
       },
     },
     avatar(v, entry.title, entry.folder, "small", entry.document),
@@ -640,6 +656,40 @@ function entryRow(v: MainView, entry: EntrySummary, selected: boolean): HTMLElem
       el("div", { class: "entry-sub" }, sub),
     ),
   );
+}
+
+/** The right-click menu for account rows. One instance serves every row. It sits beside the entry
+ *  list, not inside it, because renderList replaces the list's children. It opens at the pointer
+ *  through a zero-size trigger. */
+function buildRowMenu(): HTMLElementTagNameMap["fluent-menu"] {
+  rowMenuAnchor = el("span", { class: "row-menu-anchor", attrs: { "aria-hidden": "true" } });
+  rowMenuAnchor.setAttribute("slot", "trigger");
+  rowMenuList = el("fluent-menu-list");
+  return el("fluent-menu", { class: "row-menu" }, rowMenuAnchor, rowMenuList);
+}
+
+/** Right-click on a row: selects the row as a left click does, then opens the menu at the point
+ *  (x, y) in viewport coordinates. Stay on the unsaved-changes dialog keeps the shown entry and
+ *  opens no menu. */
+async function openRowMenu(entry: EntrySummary, x: number, y: number): Promise<void> {
+  const shown = await selectForMenu(entry.id, {
+    selectedId: () => view?.selectedEntry ?? null,
+    newDraft: isNewDraft,
+    leave: leaveDraft,
+    select: (id) => run(api.selectEntry(id)),
+  });
+  if (!shown) return;
+  const items = rowMenuItems(entry);
+  setChildren(
+    rowMenuList,
+    items.password && menuItem("Copy password", () => void copyAndTell(copyOf("password")())),
+    items.username && menuItem("Copy username", () => void copyAndTell(copyOf("username")())),
+    menuItem("Edit", () => void startEdit("title")),
+    items.autotype && menuItem("Auto-Type", () => void attempt(api.autotypeSelected())),
+  );
+  rowMenuAnchor.style.left = `${x}px`;
+  rowMenuAnchor.style.top = `${y}px`;
+  rowMenu.openMenu();
 }
 
 function emptyText(v: MainView): string {
@@ -1967,14 +2017,10 @@ function overflowMenu(d: EntryDetail, v: MainView): HTMLElement {
       null,
       d.document
         ? null
-        : el("fluent-menu-item", { on: { click: () => void run(api.toggleStale()) } }, d.stale ? "Mark working" : "Mark not working"),
-      el(
-        "fluent-menu-item",
-        { on: { click: () => void run(api.setDocument(!d.document)) } },
-        d.document ? "Show as an account (login fields)" : "Make this a document (text and files)",
-      ),
-      el("fluent-menu-item", { attrs: { disabled: d.historyCount === 0 }, on: { click: () => void openHistory() } }, `History (${d.historyCount})`),
-      el("fluent-menu-item", { class: "danger-item", on: { click: () => void deleteEntry(d, permanent) } }, permanent ? "Delete permanently" : "Delete"),
+        : menuItem(d.stale ? "Mark working" : "Mark not working", () => void run(api.toggleStale())),
+      menuItem(d.document ? "Show as an account (login fields)" : "Make this a document (text and files)", () => void run(api.setDocument(!d.document))),
+      menuItem(`History (${d.historyCount})`, () => void openHistory(), { disabled: d.historyCount === 0 }),
+      menuItem(permanent ? "Delete permanently" : "Delete", () => void deleteEntry(d, permanent), { class: "danger-item" }),
     ),
   );
 }
@@ -2242,8 +2288,8 @@ function addMenu(): HTMLElement {
     el(
       "fluent-menu-list",
       null,
-      el("fluent-menu-item", { on: { click: () => void startNew("add") } }, "Account"),
-      el("fluent-menu-item", { on: { click: () => void startNew("addDocument") } }, "Document"),
+      menuItem("Account", () => void startNew("add")),
+      menuItem("Document", () => void startNew("addDocument")),
     ),
   );
 }
@@ -2430,7 +2476,8 @@ function editFocusedField(target: EventTarget | null): void {
 
 /** Page shortcuts: Ctrl+K/F search, Ctrl+N add account (Ctrl+Shift+N document), Ctrl+B/C copy the
  *  username/password and Ctrl+U opens the website (as in KeePass), Up/Down select, Esc clears
- *  search, F2 edits a field, Ctrl+S saves the edits. */
+ *  search, F2 edits a field, Ctrl+S saves the edits, the Menu key or Shift+F10 opens the row menu
+ *  for the selected account. */
 export function mainKeydown(event: KeyboardEvent): void {
   if (!view || isOverlayOpen() || event.isComposing) return;
   const mod = event.ctrlKey || event.metaKey;
@@ -2448,6 +2495,17 @@ export function mainKeydown(event: KeyboardEvent): void {
   if (event.key === "F2" && !mod && !event.altKey && !event.shiftKey) {
     event.preventDefault();
     editFocusedField(event.target);
+    return;
+  }
+  // The Menu key and Shift+F10, with the list focused, open the row menu under the selected row.
+  if (isMenuKey(event) && event.target === entryList) {
+    const row = entryList.querySelector<HTMLElement>(".entry-row.selected");
+    const entry = row && view.entries.find((e) => e.id === row.dataset.id);
+    if (!row || !entry) return;
+    event.preventDefault();
+    row.scrollIntoView({ block: "nearest" });
+    const rect = row.getBoundingClientRect();
+    void openRowMenu(entry, rect.left, rect.bottom);
     return;
   }
   if (mod && !event.altKey && (key === "k" || key === "f")) {
