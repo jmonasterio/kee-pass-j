@@ -98,6 +98,7 @@ export async function launch({ url, width, height }) {
   const proc = spawn(exe, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
   const port = await readDevToolsPort(proc);
   const target = await fileTarget(port);
+  const { webSocketDebuggerUrl: browserUrl } = await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json());
 
   const ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -231,13 +232,30 @@ export async function launch({ url, width, height }) {
   }
 
   async function close() {
+    const exited = proc.exitCode !== null || proc.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => proc.once("exit", resolve));
     ws.close();
-    if (proc.exitCode === null && proc.signalCode === null) {
-      const exited = new Promise((resolve) => proc.once("exit", resolve));
+    // Browser.close lets the browser stop its helper processes and finish writing the profile. After a kill, helpers kept writing into the profile on macOS and the removal failed.
+    const browserSocket = new WebSocket(browserUrl);
+    browserSocket.addEventListener("open", () => browserSocket.send(JSON.stringify({ id: 1, method: "Browser.close" })));
+    browserSocket.addEventListener("error", () => {});
+
+    let timer;
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(resolve, 5_000, "timeout");
+    });
+    const outcome = await Promise.race([exited.then(() => "exited"), timeout]);
+    clearTimeout(timer);
+    if (outcome === "timeout") {
       proc.kill();
       await exited;
     }
-    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+
+    // The profile is in the OS temp directory. A helper process that is still exiting can hold a file in it; the directory then stays behind and the tests do not fail for it.
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {}
   }
 
   return { errors, evaluate, waitFor, click, move, press, type, reload, close };
