@@ -67,6 +67,23 @@ function rowsRendered() {
   return document.querySelectorAll(".entry-row").length === 40;
 }
 
+// Fluent components finish their first render over the next animation frames, which moves the
+// rows by a few pixels. Resolves once the first row has kept its place for three frames.
+function layoutSettled() {
+  return new Promise((resolve) => {
+    let last = null;
+    let same = 0;
+    const tick = () => {
+      const top = document.querySelector(".entry-row").getBoundingClientRect().top;
+      same = top === last ? same + 1 : 0;
+      last = top;
+      if (same >= 3) resolve(true);
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
 function selectedRow(id) {
   return document.querySelector(".entry-row.selected")?.dataset.id === id;
 }
@@ -121,6 +138,7 @@ function activeName() {
 async function reset() {
   await page.reload();
   await page.waitFor(rowsRendered);
+  await page.evaluate(layoutSettled);
   await page.evaluate(() => {
     window.__harness.calls.length = 0;
   });
@@ -222,17 +240,19 @@ test("the Menu key and Shift+F10 open the row menu beside the selected row, and 
   await page.waitFor(selectedRow, "e3");
   await page.press("ContextMenu");
   await page.waitFor(rowMenuOpenFor, "e3");
+  let row = await rowPoint("e3");
   let m = await page.evaluate(menuState);
-  near(m.left, p.left, "menu left (Menu key)");
-  near(m.top, p.bottom, "menu top (Menu key)");
+  near(m.left, row.left, "menu left (Menu key)");
+  near(m.top, row.bottom, "menu top (Menu key)");
   await page.press("Escape");
   await page.waitFor(menuClosed);
   assert.equal(await page.evaluate(activeName), "entry-list");
   await page.press("F10", { shift: true });
   await page.waitFor(rowMenuOpenFor, "e3");
+  row = await rowPoint("e3");
   m = await page.evaluate(menuState);
-  near(m.left, p.left, "menu left (Shift+F10)");
-  near(m.top, p.bottom, "menu top (Shift+F10)");
+  near(m.left, row.left, "menu left (Shift+F10)");
+  near(m.top, row.bottom, "menu top (Shift+F10)");
 });
 
 test("ArrowDown and Enter choose an item; Space chooses the first; Auto-Type is recorded once", { skip }, async () => {
