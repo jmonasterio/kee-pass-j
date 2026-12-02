@@ -70,12 +70,15 @@ async function attempt(call: Promise<unknown>, done?: string): Promise<void> {
 
 export function renderMain(root: HTMLElement, next: MainView): void {
   view = next;
-  if (!page || !root.contains(page)) build(root);
+  const built = !page || !root.contains(page);
+  if (built) build(root);
   renderBanner(next);
   renderSidebar(next);
   if (document.activeElement !== searchInput && searchInput.value !== next.search) searchInput.value = next.search;
   renderList(next);
   renderDetail();
+  // Just unlocked: typing goes to the search field.
+  if (built) searchInput.focus();
 }
 
 function build(root: HTMLElement): void {
@@ -1470,30 +1473,20 @@ function secretCard(
   return valueCard(key, label, secret.value, secret.actions, opts.multiline ? "mono multiline" : "mono");
 }
 
-function notesBlock(notes: string, mono: boolean): HTMLElement {
-  const lines = notes.split(/\r?\n/).map((line) =>
-    el(
-      "div",
-      { class: "note-line" },
-      el("span", { class: "note-text" }, line || "\u00a0"),
-      line.trim()
-        ? button("copy", () => void copyAndTell(api.copyText(line)), { appearance: "transparent", size: "small", class: "note-copy" })
-        : null,
-    ),
-  );
-  return el("div", { class: "notes-box" + (mono ? " mono" : "") }, lines);
+/** Notes or document text as Markdown. Account notes sit in a box that scrolls when long. */
+function markdownBody(text: string, doc: boolean): HTMLElement {
+  const mono = view?.notesMonospace ?? false;
+  const body = el("div", { class: "markdown" + (doc ? "" : " notes-box") + (mono ? " mono" : "") });
+  renderMarkdown(text, body, (url) => void attempt(api.openUrl(url)));
+  return body;
 }
 
 function notesCard(): HTMLElement {
   const notes = shown("notes");
-  const mono = view?.notesMonospace ?? false;
-  if (!isDocument()) return blockCard("notes", "Notes", [], notes ? notesBlock(notes, mono) : emptyValue());
-  // Document text: Markdown, with plain line breaks kept.
-  const body = el("div", { class: "markdown" + (mono ? " mono" : "") });
-  if (notes.trim()) renderMarkdown(notes, body, (url) => void attempt(api.openUrl(url)));
-  else body.append(emptyValue("No text yet."));
+  const doc = isDocument();
+  const body = notes.trim() ? markdownBody(notes, doc) : emptyValue(doc ? "No text yet." : undefined);
   const copy = notes.trim() ? button("Copy text", () => void copyAndTell(api.copyText(notes)), { icon: "copy", appearance: "subtle", size: "small" }) : null;
-  return blockCard("notes", "Text", [copy], body);
+  return blockCard("notes", doc ? "Text" : "Notes", [copy], body);
 }
 
 function displayRow(key: string): HTMLElement {
@@ -1576,13 +1569,14 @@ function textInput(value: string, opts: { placeholder?: string; class?: string }
   return el("fluent-text-input", { class: opts.class, value, placeholder: opts.placeholder ?? "", attrs: { autocomplete: "off" } });
 }
 
-function textArea(value: string, opts: { placeholder?: string; class?: string; plain?: boolean } = {}): TextAreaEl {
+/** `grow`: the box is as tall as its text (Fluent's auto-resize). */
+function textArea(value: string, opts: { placeholder?: string; class?: string; plain?: boolean; grow?: boolean } = {}): TextAreaEl {
   return el("fluent-textarea", {
     class: opts.class,
     value,
     placeholder: opts.placeholder ?? "",
     resize: "vertical",
-    attrs: { spellcheck: opts.plain ? "false" : undefined, autocomplete: opts.plain ? "off" : undefined },
+    attrs: { spellcheck: opts.plain ? "false" : undefined, autocomplete: opts.plain ? "off" : undefined, "auto-resize": opts.grow ? true : undefined },
   });
 }
 
@@ -1737,6 +1731,7 @@ function textEditor(dr: PaneDraft, key: TextKey): HTMLElement {
     case "notes":
       input = textArea(dr.values.notes, {
         class: [mono ? "mono" : "", dr.values.document ? "doc-text" : ""].join(" ").trim() || undefined,
+        grow: true,
         placeholder: dr.values.document ? "Plain text or Markdown: # headings, **bold**, - lists, [links](https://…)" : "",
       });
       break;
@@ -2164,16 +2159,7 @@ function versionRows(d: VersionDetail): HTMLElement[] {
     rows.push(versionCard(key.slice("custom:".length), emptyValue("Not in this version"), [], true));
   }
   if (shownIf("notes", d.notes !== "")) {
-    const mono = view?.notesMonospace ?? false;
-    let body: HTMLElement;
-    if (!d.notes) {
-      body = emptyValue();
-    } else if (d.document) {
-      body = el("div", { class: "markdown" + (mono ? " mono" : "") });
-      renderMarkdown(d.notes, body, (url) => void attempt(api.openUrl(url)));
-    } else {
-      body = notesBlock(d.notes, mono);
-    }
+    const body = d.notes ? markdownBody(d.notes, d.document) : emptyValue();
     rows.push(
       el(
         "div",

@@ -3,7 +3,6 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -144,9 +143,42 @@ jobs:
           name: OurLogins-linux-x86_64
           path: dist/*
 
+  version:
+    # Every merge to main publishes a release, so every pull request carries a version that
+    # has no release yet.
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+      publish: ${{ steps.read.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        name: Version is the same in every manifest and has no release yet
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          for f in Cargo.toml src-tauri/Cargo.toml; do
+            grep -qx "version = \"$version\"" "$f" || { echo "::error file=$f::version is not $version, the version in src-tauri/tauri.conf.json"; exit 1; }
+          done
+          tag="v$version"
+          # Empty output: no such tag. A failed lookup stops the step.
+          found=$(git ls-remote --tags origin "refs/tags/$tag")
+          publish=false
+          if [ -n "$found" ]; then
+            echo "$tag is already released"
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              echo "::error::$tag already has a release. Bump the version in Cargo.toml, src-tauri/Cargo.toml, src-tauri/tauri.conf.json and Cargo.lock."
+              exit 1
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            publish=true
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "$tag publish=$publish"
+
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, windows, linux]
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, macos, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -157,11 +189,15 @@ jobs:
           path: dist
       - name: Update feed (latest.json)
         # Read by the app's updater from releases/latest/download/latest.json (tauri.conf.json).
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          node scripts/update-feed.mjs "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" dist > dist/latest.json
+          node scripts/update-feed.mjs "$TAG" "$GITHUB_REPOSITORY" dist > dist/latest.json
           cat dist/latest.json
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: |
             dist/latest.json
             dist/OurLogins-macos-universal/OurLogins-macos-universal.dmg

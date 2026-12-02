@@ -26,7 +26,7 @@ Each push to `main` builds both apps in GitHub Actions: open the latest
 [build run](https://github.com/jmonasterio/kee-pass-j/actions/workflows/build.yml) and
 download `OurLogins-windows-x64` (a single `.exe`) or `OurLogins-macos-universal` (an
 `.app` for Intel and Apple silicon). The Mac app is not notarized: the first time,
-right-click it and choose Open. Pushing a `v*` tag publishes both as a GitHub release.
+right-click it and choose Open. Every merge to `main` publishes both as a GitHub release.
 
 Windows: `scripts\install-windows.ps1` copies the newest downloaded
 `OurLogins-windows-x64*.exe` (Downloads or Desktop) to
@@ -65,7 +65,7 @@ Test an update end to end on Windows: `scripts\test-update-windows.ps1`.
 - Sidebar filters: All accounts, Not working, Documents, folders, Recycle Bin. Folders can
   be added, renamed, colored and deleted (with their contents, to the Recycle Bin); two
   folders side by side cannot have the same name (ignoring case). Letter tiles take their
-  folder's color. Search is always visible (Ctrl+K).
+  folder's color. Search is always visible (Ctrl+K) and has the focus after unlock.
 - Add account (+ Add, Ctrl+N) opens a blank account in the details pane: site, URL,
   username or email, password (generator prefilled), recovery PIN and phone, security
   questions, notes. If the site already exists it offers to replace the old entry and flags
@@ -81,7 +81,7 @@ Test an update end to end on Windows: `scripts\test-update-windows.ps1`.
   deleted. Files stay with the versions that had them.
 - Generator: no `0 O o 1 l I | 5 S 8 B 2 Z` by default, one length slider, digits and
   symbols checkboxes.
-- Notes render with optional monospace and copy one line at a time.
+- Notes render as Markdown, with optional monospace. A long note scrolls inside its card.
 - Auto-Type with KeePass 2.x semantics: a global hotkey matches the current window's title
   (by entry title, URL host or window pattern), or type the selected entry. Default sequence
   `{USERNAME}{TAB}{PASSWORD}{ENTER}`, overridden as in KeePass by a matching window
@@ -198,19 +198,19 @@ backups folder (`logonpro\KeePassJ` / `com.logonpro.KeePassJ`) to the new `OurLo
 ## CI builds and releases
 
 `.github/workflows/build.yml` builds and tests on Linux, Windows and macOS for every push
-to `main`, every pull request, and every `v*` tag. Only a tag publishes a release, so
-merging a fix to `main` does not change what the Download links serve.
+to `main` and every pull request.
 
-Publish a release: bump the version in `Cargo.toml`, `src-tauri/Cargo.toml` and
-`src-tauri/tauri.conf.json`, run `cargo update -w`, commit, then
+Every merge to `main` publishes a release: the `release` job runs on `main` when the version
+in `src-tauri/tauri.conf.json` has no `v<version>` tag yet and all three platform jobs pass.
+It creates the tag, uploads the installers and `latest.json` (`scripts/update-feed.mjs`),
+which makes installed apps offer the new version.
 
-```
-git tag v0.3.2
-git push origin main v0.3.2
-```
+Each pull request bumps the version in `Cargo.toml`, `src-tauri/Cargo.toml`,
+`src-tauri/tauri.conf.json` and the two `ourlogins` entries of `Cargo.lock` (`cargo update -w`
+rewrites them). The `version` job fails a pull request whose version already has a release,
+and any run where the three manifests disagree.
 
-The `release` job runs only when all three platform jobs pass. It also publishes
-`latest.json` (`scripts/update-feed.mjs`), which makes installed apps offer the new version.
+A push to `main` whose version is already released is built and tested, and publishes nothing.
 
 Force a build without a new commit:
 
@@ -220,5 +220,5 @@ gh run rerun <run-id> --failed                # retry failed or cancelled jobs, 
 gh run list --workflow build.yml -L 5         # find <run-id>
 ```
 
-Rerunning a `v*` tag's run creates that release, or uploads its files to the existing one,
-once all three platform jobs pass.
+Rerunning a failed `main` run publishes its release once all three platform jobs pass, if the
+version still has no release.

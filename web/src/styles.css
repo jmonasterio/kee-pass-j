@@ -1049,9 +1049,18 @@ html[data-os="macos"] .detail-scroll {
   margin: 12px 0;
 }
 
-/* The document text editor gets room for a long note. */
-fluent-textarea.doc-text::part(control) {
-  min-height: 320px;
+/* The notes editor is as tall as its text, from 120px up to 480px, then it scrolls. */
+fluent-textarea[auto-resize] {
+  --min-block-size: 120px;
+}
+
+fluent-textarea[auto-resize]:not(.doc-text)::part(root) {
+  max-block-size: 480px;
+}
+
+/* The document text editor starts with room for a long note and has no upper limit. */
+fluent-textarea.doc-text {
+  --min-block-size: 320px;
 }
 
 .attachment-size {
@@ -1075,45 +1084,13 @@ fluent-textarea.doc-text::part(control) {
   gap: 6px;
 }
 
+/* Account notes: a box that scrolls when the note is long. */
 .notes-box {
   background: var(--colorNeutralBackground3);
   border-radius: var(--borderRadiusMedium);
-  padding: 8px 4px 8px 12px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.notes-box.mono {
-  font-family: var(--fontFamilyMonospace);
-}
-
-.note-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-height: 24px;
-  border-radius: var(--borderRadiusSmall);
-}
-
-.note-line:hover {
-  background: var(--colorSubtleBackgroundHover);
-}
-
-.note-text {
-  flex: 1;
-  min-width: 0;
-  padding-top: 2px;
-}
-
-.note-copy {
-  opacity: 0;
-  min-width: 0;
-  height: 24px;
-}
-
-.note-line:hover .note-copy,
-.note-copy:focus-visible {
-  opacity: 1;
+  padding: 8px 12px;
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 /* Name first; size, note and buttons wrap below it when the card is narrow. */
