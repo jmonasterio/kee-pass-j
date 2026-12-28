@@ -119,8 +119,9 @@ Test an update end to end on Windows: `scripts\test-update-windows.ps1`.
   papers, with a long text in Markdown (plain line breaks are kept) and attached files.
   Files picked while adding or editing (several at once) are attached when it is saved. The
   ⋯ menu turns an account into a document and back.
-- Files on any entry: add, open in the usual app, save as, remove (adding and removing wait
-  for Save, like other edits). Sizes are shown for each file. Adding asks first when one
+- Files on any entry: add, open in the usual app, save as, remove. "Add file…" and "Remove"
+  show while the entry is being edited (Edit, F2 or a field's pencil) and wait for Save,
+  like other edits. Sizes are shown for each file. Adding asks first when one
   file is over 5 MB or all files together would pass 50 MB, showing the database's total
   file sizes, because every save rewrites them and each of the up to 50 backups copies
   them. Scans of a few MB each are fine; photo collections and videos belong elsewhere.
