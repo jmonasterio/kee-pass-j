@@ -1320,7 +1320,7 @@ function paneKeys(): string[] {
     if (d.autotypeSequence) keys.push("autotypeSequence");
     if (d.autotypeWindows.length > 0) keys.push("autotypeWindows");
     if (d.tags.length > 0) keys.push("tags");
-    keys.push("files");
+    if (d.attachments.length > 0) keys.push("files");
     return keys;
   }
   // Documents show login fields only when the entry was an account with some set, and offer
@@ -1424,17 +1424,21 @@ function blockCard(key: string, label: string, actions: Child[], block: Child): 
   );
 }
 
-function copyButton(copy: () => Promise<number>, shortcut?: string): HTMLElement {
+/** `main` gives the button the green background of an account's username and password Copy. */
+type CopyOpts = { shortcut?: string; main?: boolean };
+
+function copyButton(copy: () => Promise<number>, opts: CopyOpts = {}): HTMLElement {
   return button("Copy", () => void copyAndTell(copy()), {
     icon: "copy",
     appearance: "subtle",
     size: "small",
-    title: shortcut ? `Copy (${shortcut})` : undefined,
+    title: opts.shortcut ? `Copy (${opts.shortcut})` : undefined,
+    class: opts.main ? "copy-main" : undefined,
   });
 }
 
 /** A masked value with its Show/Hide and Copy buttons. Hidden again on every re-render. */
-function secretValue(reveal: () => Promise<string>, copy: () => Promise<number>, shortcut?: string): { value: HTMLElement; actions: HTMLElement[] } {
+function secretValue(reveal: () => Promise<string>, copy: () => Promise<number>, opts: CopyOpts = {}): { value: HTMLElement; actions: HTMLElement[] } {
   const value = el("span", { class: "secret masked" }, MASK);
   let isShown = false;
   const toggle = button(
@@ -1459,7 +1463,7 @@ function secretValue(reveal: () => Promise<string>, copy: () => Promise<number>,
     },
     { icon: "eye", appearance: "subtle", size: "small" },
   );
-  return { value, actions: [toggle, copyButton(copy, shortcut)] };
+  return { value, actions: [toggle, copyButton(copy, opts)] };
 }
 
 function secretCard(
@@ -1467,9 +1471,9 @@ function secretCard(
   label: string,
   reveal: () => Promise<string>,
   copy: () => Promise<number>,
-  opts: { multiline?: boolean; shortcut?: string } = {},
+  opts: { multiline?: boolean } & CopyOpts = {},
 ): HTMLElement {
-  const secret = secretValue(reveal, copy, opts.shortcut);
+  const secret = secretValue(reveal, copy, opts);
   return valueCard(key, label, secret.value, secret.actions, opts.multiline ? "mono multiline" : "mono");
 }
 
@@ -1498,7 +1502,7 @@ function displayRow(key: string): HTMLElement {
   const isSet = (flag: boolean | undefined) => (draft ? draft.values[k] !== "" : (flag ?? false));
   switch (k) {
     case "password":
-      return isSet(d?.hasPassword) ? secretCard(k, "Password", revealOf(k), copyOf(k), { shortcut: "Ctrl+C" }) : valueCard(k, "Password", emptyValue(), []);
+      return isSet(d?.hasPassword) ? secretCard(k, "Password", revealOf(k), copyOf(k), { shortcut: "Ctrl+C", main: true }) : valueCard(k, "Password", emptyValue(), []);
     case "recoveryPin":
       return isSet(d?.hasRecoveryPin) ? secretCard(k, "Recovery PIN", revealOf(k), copyOf(k)) : valueCard(k, "Recovery PIN", emptyValue(), []);
     case "securityQuestions":
@@ -1547,7 +1551,7 @@ function displayRow(key: string): HTMLElement {
     case "autotypeWindows":
       return valueCard(k, labelOf(k), text || emptyValue("Any window"), [], "mono multiline");
     default:
-      return valueCard(k, labelOf(k), text || emptyValue(), text ? [copyButton(copyOf(k), k === "username" ? "Ctrl+B" : undefined)] : []);
+      return valueCard(k, labelOf(k), text || emptyValue(), text ? [copyButton(copyOf(k), k === "username" ? { shortcut: "Ctrl+B", main: true } : {})] : []);
   }
 }
 
@@ -1849,21 +1853,18 @@ async function saveAttachment(name: string, version: number | null = null): Prom
 }
 
 /** Remove (or keep after all) a saved file; it goes when the draft is saved. */
-async function toggleRemoveFile(name: string): Promise<void> {
-  const fresh = draft === null;
-  const dr = await ensureDraft();
+function toggleRemoveFile(name: string): void {
+  const dr = draft;
   if (!dr) return;
   if (dr.removeFiles.has(name)) dr.removeFiles.delete(name);
   else dr.removeFiles.add(name);
-  if (fresh) renderPane();
-  else replaceRow("files");
+  replaceRow("files");
   syncPending();
 }
 
 /** "Add file…": pick, warn about the sizes when big, keep the files to attach on save. */
 async function addFiles(): Promise<void> {
-  const fresh = draft === null;
-  const dr = await ensureDraft();
+  const dr = draft;
   if (!dr) return;
   const before = dr.picked?.files.length ?? 0;
   let files: DraftFiles;
@@ -1875,11 +1876,7 @@ async function addFiles(): Promise<void> {
   }
   if (draft !== dr) return;
   const added = files.files.slice(before);
-  if (added.length === 0) {
-    // Picker cancelled: a draft started just for it goes again.
-    if (fresh && !hasPendingChanges()) discardDraft();
-    return;
-  }
+  if (added.length === 0) return;
   const sum = (list: AttachmentInfo[]) => list.reduce((total, f) => total + f.size, 0);
   const removed = (dr.detail?.attachments ?? []).filter((a) => dr.removeFiles.has(a.name));
   const now = files.attachmentsBytes - sum(removed) + sum(files.files.slice(0, before));
@@ -1908,8 +1905,7 @@ async function addFiles(): Promise<void> {
   }
   if (draft !== dr) return;
   dr.picked = files;
-  if (fresh) renderPane();
-  else replaceRow("files");
+  replaceRow("files");
   syncPending();
 }
 
@@ -1926,6 +1922,7 @@ async function unpickFile(index: number): Promise<void> {
   syncPending();
 }
 
+/** Read mode lists the saved files with Open and Save as…; Remove and Add file… come with a draft. */
 function filesCard(): HTMLElement {
   const dr = draft;
   const saved = dr ? (dr.detail?.attachments ?? []) : (view?.detail?.attachments ?? []);
@@ -1951,7 +1948,7 @@ function filesCard(): HTMLElement {
             title: "Open a temporary copy in its usual app. Copies are deleted when you lock or close Our Logins.",
           }),
           button("Save as…", () => void saveAttachment(a.name), { appearance: "subtle", size: "small" }),
-          button(removed ? "Keep" : "Remove", () => void toggleRemoveFile(a.name), { appearance: "subtle", size: "small" }),
+          dr ? button(removed ? "Keep" : "Remove", () => toggleRemoveFile(a.name), { appearance: "subtle", size: "small" }) : null,
         ),
       );
     }),
@@ -1973,24 +1970,31 @@ function filesCard(): HTMLElement {
       "div",
       { class: "field-label-line" },
       el("div", { class: "field-label" }, kept.length + picked.length > 0 ? `Files · ${formatBytes(bytes)}` : "Files"),
-      button("Add file…", () => void addFiles(), { icon: "add", appearance: "subtle", size: "small" }),
+      dr ? button("Add file…", () => void addFiles(), { icon: "add", appearance: "subtle", size: "small" }) : null,
     ),
     rows.length > 0 ? rows : el("div", { class: "muted small" }, isDocument() ? "No files yet. " + FILE_ADVICE : "No files attached."),
   );
 }
 
 async function deleteEntry(d: EntryDetail, permanent: boolean): Promise<void> {
-  if (permanent) {
-    const ok = await confirmDialog({
-      title: "Delete permanently?",
-      message: d.inBin
-        ? `"${d.title || "(untitled)"}" will be deleted for good. This can't be undone.`
-        : `This database has its Recycle Bin turned off, so "${d.title || "(untitled)"}" will be deleted for good. This can't be undone.`,
-      confirm: "Delete",
-      danger: true,
-    });
-    if (!ok) return;
-  }
+  const name = `"${d.title || "(untitled)"}"`;
+  const ok = await confirmDialog(
+    permanent
+      ? {
+          title: "Delete permanently?",
+          message: d.inBin
+            ? `${name} will be deleted for good. This can't be undone.`
+            : `This database has its Recycle Bin turned off, so ${name} will be deleted for good. This can't be undone.`,
+          confirm: "Delete",
+          danger: true,
+        }
+      : {
+          title: `Delete this ${d.document ? "document" : "account"}?`,
+          message: `${name} will move to the Recycle Bin.`,
+          confirm: "Delete",
+        },
+  );
+  if (!ok) return;
   try {
     nav.main(await api.deleteEntry());
     toast(permanent ? "Deleted" : "Moved to Recycle Bin");

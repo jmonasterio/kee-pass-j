@@ -131,6 +131,25 @@ fluent-button.danger:active {
   background-color: var(--colorStatusDangerBackground3Pressed);
 }
 
+/* An account's username and password Copy buttons, the two used most. */
+fluent-button.copy-main {
+  background-color: var(--colorPaletteLightGreenBackground2);
+  color: var(--colorPaletteLightGreenForeground2);
+}
+
+fluent-button.copy-main:hover {
+  background-color: color-mix(in srgb, var(--colorPaletteLightGreenBackground2) 85%, var(--colorPaletteLightGreenForeground2));
+}
+
+fluent-button.copy-main:active {
+  background-color: color-mix(in srgb, var(--colorPaletteLightGreenBackground2) 70%, var(--colorPaletteLightGreenForeground2));
+}
+
+/* Fluent's subtle appearance turns the icon brand blue on hover. */
+fluent-button.copy-main:hover .icon {
+  color: inherit;
+}
+
 fluent-menu-item.danger-item {
   color: var(--colorPaletteRedForeground1);
 }
